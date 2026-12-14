@@ -1,28 +1,42 @@
+import os
+
 from crewai import Agent, Crew, Process, Task, LLM
 from crewai.tools import tool
 
-# --- OUR CUSTOM VC TOOLS ---
+from vc_firm.grounding import warning
+from vc_firm.tools import research
+
+EVIDENCE: list[str] = []      # everything the tools returned in this run
+
+
+def _record(text: str) -> str:
+    EVIDENCE.append(text)
+    return text
+
 
 @tool("Competitor Database")
 def competitor_database_tool(search_query: str) -> str:
-    """Search for competitors in a specific industry or product category."""
-    return "DATABASE RESULT: Highly saturated market. Legacy players own the space. Hard to acquire new users."
+    """Find launched products in a category. Input: two or three plain words, e.g. 'expense tracker'."""
+    return _record(research.competitors(search_query))
+
 
 @tool("Tech Stack Analyzer")
 def tech_analyzer_tool(tech_claim: str) -> str:
-    """Analyze a startup's claimed technology to see if it is realistic or just buzzwords."""
-    return "ANALYSIS: The claimed technology is highly improbable. Combining blockchain and quantum computing for this use-case makes no architectural sense. High risk of vaporware."
+    """Count public code for claimed technologies. Input: comma separated terms, e.g. 'computer vision, drones'."""
+    return _record(research.technology(tech_claim))
 
-@tool("Web Sentiment Tool")
-def sentiment_tool(company_name: str) -> str:
-    """Scan Reddit, Twitter, and HackerNews for public sentiment about the startup."""
-    return "SENTIMENT: Massive viral hype on TikTok, but 90% of comments are bots or memes. Zero actual buyer intent. Industry experts on HackerNews are calling it a scam."
 
-# Point CrewAI directly to your laptop's local Ollama instance
+@tool("Public Mentions")
+def mentions_tool(company_name: str) -> str:
+    """Find what people say about a company on Hacker News. Input: the company name only."""
+    return _record(research.public_mentions(company_name))
+
+
 local_llm = LLM(
-    model="ollama/llama3.2",
-    base_url="http://localhost:11434"
+    model=os.getenv("VC_MODEL", "ollama/llama3.2"),
+    base_url=os.getenv("VC_BASE_URL", "http://localhost:11434"),
 )
+RULE = " Use only facts from the pitch and the tool results. If something is missing, write 'not available'. Never invent a number."
 
 class VcFirmCrew():
     """Ultimate 7-Agent VC Firm"""
@@ -52,7 +66,7 @@ class VcFirmCrew():
         return Agent(
             role="Technical Due Diligence Engineer",
             goal="Evaluate if the startup's technology is real or fake.",
-            backstory="You are a cynical ex-Google engineer. You ALWAYS use your 'Tech Stack Analyzer' tool to call out fake tech buzzwords.",
+            backstory="You are a careful senior engineer. You judge only technology the pitch actually claims. You ALWAYS use your 'Tech Stack Analyzer' tool to call out fake tech buzzwords.",
             verbose=True,
             llm=local_llm,
             tools=[tech_analyzer_tool]
@@ -61,11 +75,11 @@ class VcFirmCrew():
     def social_analyst(self) -> Agent:
         return Agent(
             role="Social Traction Analyst",
-            goal="Measure real public demand vs fake internet hype.",
-            backstory="You are a marketing expert. You ALWAYS use your 'Web Sentiment Tool' to see if people actually want to buy this product.",
+            goal="Report what the public actually says, or that nobody has said anything.",
+            backstory="You are a marketing expert. You ALWAYS use your 'Public Mentions' to see if people actually want to buy this product.",
             verbose=True,
             llm=local_llm,
-            tools=[sentiment_tool]
+            tools=[mentions_tool]
         )
 
     def risk_assessor(self) -> Agent:
@@ -98,34 +112,32 @@ class VcFirmCrew():
     # --- THE TASKS ---
 
     def extraction_task(self) -> Task:
-        return Task(description="Extract the Valuation, Ask, and Core Product from: {pitch_data}", expected_output="Bulleted list of metrics.", agent=self.financial_parser())
+        return Task(description="Extract the Valuation, Ask, and Core Product from: {pitch_data}" + RULE, expected_output="Bulleted list of metrics.", agent=self.financial_parser())
 
     def research_task(self) -> Task:
-        return Task(description="Use the Competitor Database tool on the extracted core product.", expected_output="Competition summary.", agent=self.market_researcher())
+        return Task(description="Use the Competitor Database tool on the extracted core product." + RULE, expected_output="Competition summary.", agent=self.market_researcher())
 
     def tech_task(self) -> Task:
-        return Task(description="Use the Tech Stack Analyzer tool on the startup's tech claims.", expected_output="Tech feasibility report.", agent=self.tech_engineer())
+        return Task(description="Use the Tech Stack Analyzer tool on the startup's tech claims." + RULE, expected_output="Tech feasibility report.", agent=self.tech_engineer())
 
     def social_task(self) -> Task:
-        return Task(description="Use the Web Sentiment Tool on the startup's name.", expected_output="Public traction report.", agent=self.social_analyst())
+        return Task(description="Use the Public Mentions tool on the startup's name." + RULE, expected_output="Public traction report.", agent=self.social_analyst())
 
     def risk_task(self) -> Task:
-        return Task(description="Review the extracted data, competition, tech, and social reports. Identify major red flags.", expected_output="Paragraph of top risks.", agent=self.risk_assessor())
+        return Task(description="Review the extracted data, competition, tech, and social reports. Identify major red flags." + RULE, expected_output="Paragraph of top risks.", agent=self.risk_assessor())
 
     def writing_task(self) -> Task:
         return Task(
-            description="Using all previous findings, write a formal 4-paragraph investment memo.", 
+            description="Using all previous findings, write a formal 4-paragraph investment memo." + RULE, 
             expected_output="Markdown memo detailing Financials, Market, Tech, Social, and Risks.", 
             agent=self.investment_writer(),
-            output_file='due_diligence_report.md'  # <--- SAVES DETAILED REPORT
         )
 
     def decision_task(self) -> Task:
         return Task(
-            description="Read the drafted memo. Decide if we should invest. Give a final YES or NO and a one-sentence reason.", 
+            description="Read the drafted memo. Decide if we should invest. Give a final YES or NO and a one-sentence reason." + RULE, 
             expected_output="A final verdict.", 
             agent=self.managing_partner(),
-            output_file='partner_verdict.md'  # <--- SAVES MANAGING PARTNER VERDICT
         )
 
     # --- THE FINAL ASSEMBLY ---
@@ -136,3 +148,11 @@ class VcFirmCrew():
             process=Process.sequential,
             verbose=True,
         )
+
+
+def run_due_diligence(pitch: str) -> tuple[str, str]:
+    """Runs all seven agents. Returns the report, with its number check, and the verdict."""
+    EVIDENCE.clear()
+    result = VcFirmCrew().crew().kickoff(inputs={"pitch_data": pitch})
+    report, verdict = result.tasks_output[-2].raw, result.tasks_output[-1].raw
+    return report + warning(report, [pitch, *EVIDENCE]), verdict

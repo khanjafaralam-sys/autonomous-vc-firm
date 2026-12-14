@@ -1,25 +1,45 @@
-#  Autonomous VC Firm (7-Agent AI System)
+# Autonomous VC Firm
 
-An autonomous multi-agent Venture Capital firm built to conduct automated due diligence on startup pitches. Powered by completely local, private LLMs.
+Seven AI agents review a startup pitch and give a yes or no. The language model runs on your own computer. The research is live.
 
-##  The Architecture
-This system utilizes a sequential pipeline of 7 specialized AI agents, each with distinct roles and custom-built Python tools:
+| Agent | Job | Looks at |
+|---|---|---|
+| Financial auditor | Pulls out the valuation, the ask and the product | The pitch |
+| Market researcher | Finds similar launched products | Hacker News launches |
+| Technical engineer | Checks the claimed technology exists in public code | GitHub search |
+| Social analyst | Finds what people say about the company | Hacker News comments |
+| Risk director | Lists the red flags | All of the above |
+| Memo writer | Writes the investment memo | All of the above |
+| Managing partner | Decides yes or no | The memo |
 
-1. **Financial Auditor:** Extracts burn rates, valuation, and funding asks.
-2. **Market Researcher:** Uses a custom `Competitor Database` tool to check market saturation.
-3. **Technical Due Diligence Engineer:** Uses a `Tech Stack Analyzer` to evaluate feasibility and flag vaporware.
-4. **Social Traction Analyst:** Uses a `Web Sentiment Tool` to measure real public demand vs. bot hype.
-5. **Risk Assessment Director:** Synthesizes reports to flag critical investment risks.
-6. **Investment Memo Writer:** Drafts a formal, comprehensive due diligence report.
-7. **Managing Partner:** Reviews the final memo and issues a definitive YES/NO investment verdict.
+## What I fixed
 
-##  Tech Stack
-* **Framework:** CrewAI, Streamlit
-* **Language:** Python
-* **Models:** Llama 3.2 (running 100% locally via Ollama)
+In the first version, the three research tools returned the same fixed sentences for every startup. A café-booking site was marked down for "combining blockchain and quantum computing", which it had never mentioned. The model also invented figures, such as a "-0.73 sentiment index".
 
-##  Running it Locally
-1. Clone the repository.
-2. Install dependencies: `pip install crewai streamlit`
-3. Ensure Ollama is running locally with Llama 3.2.
-4. Launch the web app: `python -m streamlit run app.py`
+- **The tools now do real searches.** Different startups get different evidence, with links.
+- **Finding nothing is reported as finding nothing.** An unknown company is "unknown", not "unpopular". A failed search is reported as a failed search.
+- **Every number in the memo is checked by plain code.** Any figure found in neither the pitch nor the research is listed under the report as probably invented.
+
+## Run it
+
+Install [Ollama](https://ollama.com), then:
+
+```
+ollama pull llama3.2
+pip install -e .
+streamlit run app.py
+```
+
+Or from the terminal, with your pitch in `startup_pitch.txt`: `vc_firm`
+
+Set `VC_MODEL` and `VC_BASE_URL` to use a different model. Run the tests with `pip install -e .[dev]` and `pytest`.
+
+## Limits
+
+- Hacker News and GitHub lean towards software and the US. A good local business may not show up at all.
+- The company name, category and technology terms are sent to those two sites as searches. The full pitch is only sent to your model.
+- The number check catches invented figures, not invented claims in words.
+- The automated tests use a scripted model. Output quality with Llama 3.2 has not been measured for this version.
+- Llama 3.2 is a small model. Treat the verdict as a starting point for questions, not as investment advice.
+
+Second version built with Claude Code as a coding partner.

@@ -1,27 +1,18 @@
 import sys
-import os
-from vc_firm.crew import VcFirmCrew
+from pathlib import Path
 
-def run():
-    # 1. Define the path to your new text file
-    file_path = 'startup_pitch.txt'
+from vc_firm.crew import run_due_diligence
 
-    # 2. Check if the file exists before running
-    if not os.path.exists(file_path):
-        print(f"❌ ERROR: Could not find '{file_path}'. Please create it and paste a pitch inside.")
-        sys.exit(1)
 
-    # 3. Read the contents of the file seamlessly
-    with open(file_path, 'r', encoding='utf-8') as file:
-        pitch_text = file.read()
-    
-    # 4. Feed the text from the file into the AI agents
-    inputs = {
-        'pitch_data': pitch_text
-    }
-    
-    print("Reading pitch file... Starting the 7-Agent VC Firm...")
-    VcFirmCrew().crew().kickoff(inputs=inputs)
+def run() -> None:
+    path = Path(sys.argv[1] if len(sys.argv) > 1 else "startup_pitch.txt")
+    if not path.exists():
+        sys.exit(f"Could not find '{path}'. Create it and paste a pitch inside.")
+    report, verdict = run_due_diligence(path.read_text(encoding="utf-8"))
+    Path("due_diligence_report.md").write_text(report, encoding="utf-8")
+    Path("partner_verdict.md").write_text(verdict, encoding="utf-8")
+    print("\nSaved due_diligence_report.md and partner_verdict.md")
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     run()

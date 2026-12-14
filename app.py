@@ -4,7 +4,7 @@ import streamlit as st
 
 # Tell Python where to find your AI agents
 sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
-from vc_firm.crew import VcFirmCrew
+from vc_firm.crew import run_due_diligence
 
 # --- 1. SET UP THE WEB PAGE ---
 st.set_page_config(page_title="AI Venture Capitalist", page_icon="💼", layout="wide")
@@ -26,28 +26,17 @@ if st.button("Run Due Diligence 🚀"):
         # Show a loading spinner while the AI thinks
         with st.spinner("The AI team is analyzing the pitch... This will take a few minutes."):
             
-            # Feed the website text directly to your agents!
-            inputs = {'pitch_data': pitch_text}
-            VcFirmCrew().crew().kickoff(inputs=inputs)
-            
-            st.success("Analysis Complete!")
-            
-            # --- 4. DISPLAY THE RESULTS SIDE-BY-SIDE ---
-            col1, col2 = st.columns([2, 1])
-            
-            with col1:
-                st.subheader("📄 Due Diligence Report")
-                if os.path.exists('due_diligence_report.md'):
-                    with open('due_diligence_report.md', 'r') as f:
-                        st.markdown(f.read())
-                else:
-                    st.error("Report failed to generate.")
-                    
-            with col2:
-                st.subheader("⚖️ Managing Partner Verdict")
-                if os.path.exists('partner_verdict.md'):
-                    with open('partner_verdict.md', 'r') as f:
-                        # Displaying the verdict in a highlighted box
-                        st.info(f.read())
-                else:
-                    st.error("Verdict failed to generate.")
+            try:
+                report, verdict = run_due_diligence(pitch_text)
+            except Exception as e:
+                st.error(f"The run failed. Is Ollama running? ({type(e).__name__}: {e})")
+                st.stop()
+
+        st.success("Analysis complete")
+        col1, col2 = st.columns([2, 1])
+        with col1:
+            st.subheader("Due diligence report")
+            st.markdown(report)
+        with col2:
+            st.subheader("Managing partner's verdict")
+            st.info(verdict)
